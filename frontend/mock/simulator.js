@@ -4,8 +4,8 @@
 
 const CFG = {
   angleClosed: 0, angleOpen: 90, travelOpenMs: 1000, travelCloseMs: 1500, closeDelayMs: 3000,
-  limitConfirmMs: 1500, openStuckMs: 600, limitLostMs: 400, capacity: 5, authWaitMs: 8000,
-  filter: { arrival: [60, 150], obstacle: [20, 300], limit: [30, 30] },
+  capacity: 5, authWaitMs: 8000,
+  filter: { arrival: [60, 150], obstacle: [20, 300] },
 };
 
 class Filter {
@@ -21,23 +21,16 @@ export function createSimulator() {
   const now = () => Date.now() - t0;
 
   // ---- sensores virtuais (o que a pessoa "faz" no mundo fisico) ----
-  const world = { arrival: false, obstacle: false, limitMasked: false };
-  const filters = { arrival: new Filter(CFG.filter.arrival, 0), obstacle: new Filter(CFG.filter.obstacle, 0), limit: new Filter(CFG.filter.limit, 0) };
-  filters.limit.raw = filters.limit.stable = true; // comeca fechada, fim de curso acionado
+  const world = { arrival: false, obstacle: false };
+  const filters = { arrival: new Filter(CFG.filter.arrival, 0), obstacle: new Filter(CFG.filter.obstacle, 0) };
 
   // ---- controlador ----
   const g = {
     state: 'INICIALIZANDO', mode: 'AUTOMATICO', fault: 'NENHUMA', since: 0, angle: CFG.angleClosed,
-    servoEnabled: false, limitWaiting: false, limitWaitSince: 0, closeStartedAt: 0,
+    servoEnabled: false,
     auth: 'NENHUMA', occupied: 0, prevObstacle: false, arrivalHandled: false, last: 0,
     events: [], resp: [], respTotal: 0,
     m: { openCycles: 0, closeCycles: 0, closeBlockedByObstacle: 0, reversals: 0, closeStartedWithObstacle: 0, faults: 0, lastFaultDetectMs: 0, rejectedCommands: 0, entries: 0, exits: 0, deniedFull: 0 },
-  };
-  const FAULT_MSG = {
-    NENHUMA: '',
-    FIM_CURSO_TIMEOUT: 'Fim de curso nao confirmou o fechamento no tempo maximo',
-    FIM_CURSO_PRESO: 'Fim de curso continua acionado com a cancela aberta',
-    FIM_CURSO_PERDIDO: 'Fim de curso foi liberado com a cancela fechada',
   };
   const F = filters;
   const blocked = () => F.obstacle.stable || F.obstacle.raw;
@@ -47,11 +40,10 @@ export function createSimulator() {
     if ((s === 'FECHADA' || s === 'FALHA') && g.auth !== 'NENHUMA') { g.auth = 'NENHUMA'; log('Autorizacao expirou sem passagem'); }
     g.state = s; g.since = now(); log(why);
   }
-  function enterFault(code) { g.fault = code; g.m.faults++; setState('FALHA', FAULT_MSG[code]); }
   function startOpening(why) { g.servoEnabled = true; g.m.openCycles++; setState('ABRINDO', why); }
   function startClosing(why) {
     if (blocked()) { g.m.closeStartedWithObstacle++; return; }
-    g.servoEnabled = true; g.limitWaiting = false; g.closeStartedAt = now(); setState('FECHANDO', why);
+    g.servoEnabled = true; setState('FECHANDO', why);
   }
   function move(target, rate, dt) {
     const step = rate * dt, diff = target - g.angle;
@@ -65,10 +57,8 @@ export function createSimulator() {
 
   function update() {
     const n = now(), dt = n - g.last; g.last = n;
-    // fisica simulada: o fim de curso fecha quando o palito esta no angulo fechado
-    const limitRaw = !world.limitMasked && g.angle <= CFG.angleClosed + 0.5;
-    F.arrival.update(world.arrival, n); F.obstacle.update(world.obstacle, n); F.limit.update(limitRaw, n);
-    const arrival = F.arrival.stable, limit = F.limit.stable;
+    F.arrival.update(world.arrival, n); F.obstacle.update(world.obstacle, n);
+    const arrival = F.arrival.stable;
 
     if (!arrival) g.arrivalHandled = false; else if (g.state !== 'FECHADA') g.arrivalHandled = true;
     if (g.auth !== 'NENHUMA' && g.prevObstacle && !F.obstacle.stable && ['ABRINDO', 'ABERTA', 'FECHANDO'].includes(g.state)) completePassage();
@@ -77,11 +67,10 @@ export function createSimulator() {
     const range = CFG.angleOpen - CFG.angleClosed;
     switch (g.state) {
       case 'INICIALIZANDO':
-        if (limit) { g.servoEnabled = true; setState('FECHADA', 'Fim de curso acionado: cancela fechada'); }
+        if (!blocked()) { g.angle = CFG.angleClosed; g.servoEnabled = true; setState('FECHADA', 'Posicao fechada comandada'); }
         break;
       case 'FECHADA':
-        if (!limit && n - F.limit.changedAt >= CFG.limitLostMs) enterFault('FIM_CURSO_PERDIDO');
-        else if (g.mode === 'AUTOMATICO' && arrival && !g.arrivalHandled) {
+        if (g.mode === 'AUTOMATICO' && arrival && !g.arrivalHandled) {
           g.arrivalHandled = true;
           if (g.occupied >= CFG.capacity) { g.m.deniedFull++; log('Lotado: entrada negada'); }
           else {
@@ -95,8 +84,7 @@ export function createSimulator() {
         if (g.angle === CFG.angleOpen) setState('ABERTA', 'Aberta (estimado por tempo)');
         break;
       case 'ABERTA':
-        if (limit && n - F.limit.changedAt >= CFG.openStuckMs && n - g.since >= CFG.openStuckMs) enterFault('FIM_CURSO_PRESO');
-        else if (g.mode === 'AUTOMATICO' && !blocked()) {
+        if (g.mode === 'AUTOMATICO' && !blocked()) {
           const base = Math.max(g.since, F.obstacle.changedAt);
           const wait = g.auth !== 'NENHUMA' ? Math.max(CFG.closeDelayMs, CFG.authWaitMs) : CFG.closeDelayMs;
           if (n - base >= wait) startClosing('Passagem livre: fechando');
@@ -105,11 +93,7 @@ export function createSimulator() {
       case 'FECHANDO':
         if (blocked()) { g.m.reversals++; startOpening('Obstaculo durante fechamento: reabrindo'); break; }
         move(CFG.angleClosed, range / CFG.travelCloseMs, dt);
-        if (limit) { g.m.closeCycles++; setState('FECHADA', 'Fechada (fim de curso confirmou)'); }
-        else if (g.angle === CFG.angleClosed) {
-          if (!g.limitWaiting) { g.limitWaiting = true; g.limitWaitSince = n; }
-          else if (n - g.limitWaitSince >= CFG.limitConfirmMs) { g.m.lastFaultDetectMs = n - g.closeStartedAt; enterFault('FIM_CURSO_TIMEOUT'); }
-        }
+        if (g.angle === CFG.angleClosed) { g.m.closeCycles++; setState('FECHADA', 'Fechada (estimado por tempo)'); }
         break;
       default: break;
     }
@@ -165,7 +149,6 @@ export function createSimulator() {
       if (g.state !== 'FALHA') return reject(409, 'Nao ha falha ativa');
       if (blocked()) return reject(409, 'Remova o obstaculo da passagem antes de recuperar');
       g.fault = 'NENHUMA';
-      if (F.limit.stable) { g.angle = CFG.angleClosed; setState('FECHADA', 'Recuperado: fim de curso acionado'); return R(true, 200, 'Falha recuperada: cancela fechada'); }
       g.angle = CFG.angleOpen; startClosing('Recuperacao: tentativa unica de fechamento');
       return R(true, 200, 'Recuperacao iniciada: uma tentativa de fechamento');
     },
@@ -179,7 +162,6 @@ export function createSimulator() {
     'sim/car'() { world.arrival = true; setTimeout(() => { world.arrival = false; }, 1500); return R(true, 200, 'Carro chegou ao sensor de chegada'); },
     'sim/pass'() { world.obstacle = true; setTimeout(() => { world.obstacle = false; }, 1200); return R(true, 200, 'Carro cruzando a passagem'); },
     'sim/obstacle'(args) { world.obstacle = args.on === '1'; return R(true, 200, world.obstacle ? 'Obstaculo colocado' : 'Obstaculo removido'); },
-    'sim/limit'(args) { world.limitMasked = args.masked === '1'; log(world.limitMasked ? 'SIM: fim de curso mascarado' : 'SIM: fim de curso normal'); return R(true, 200, 'Simulacao atualizada'); },
     'sim/reset'() { return R(true, 200, 'Reinicie o servidor (npm run dev) para zerar o simulador'); },
   };
 
@@ -187,13 +169,12 @@ export function createSimulator() {
     const free = CFG.capacity - g.occupied;
     return {
       state: g.state, mode: g.mode, stateAgeMs: now() - g.since, uptimeMs: now(),
-      fault: { code: g.fault, message: FAULT_MSG[g.fault] },
-      sensors: { arrival: F.arrival.stable, obstacle: F.obstacle.stable, limit: F.limit.stable },
+      fault: { code: g.fault, message: '' },
+      sensors: { arrival: F.arrival.stable, obstacle: F.obstacle.stable },
       servo: { angle: +g.angle.toFixed(1), enabled: g.servoEnabled },
       leds: ledState(),
       parking: { capacity: CFG.capacity, occupied: g.occupied, free, auth: g.auth, entries: g.m.entries, exits: g.m.exits, deniedFull: g.m.deniedFull },
       wifi: { ssid: 'Cancela-ESP32', stations: 1, apUp: true },
-      faultSim: { enabled: true, limitMasked: world.limitMasked },
       simulator: true,
       sim: { car: world.arrival, obstacle: world.obstacle },
       events: [...g.events].reverse(),

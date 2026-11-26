@@ -1,4 +1,4 @@
-import { Radar, ShieldAlert, ToggleRight, Wifi } from 'lucide-react';
+import { Radar, ShieldAlert, Wifi } from 'lucide-react';
 import type { Status } from '@/api/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
@@ -7,7 +7,6 @@ export function SensorList({ status }: { status: Status }) {
   const rows = [
     { icon: Radar, name: 'Sensor de chegada', pin: 'GPIO 32', badge: <StatusBadge tone={sensors.arrival ? 'warning' : 'success'}>{sensors.arrival ? 'Veículo detectado' : 'Livre'}</StatusBadge> },
     { icon: ShieldAlert, name: 'Sensor de passagem', pin: 'GPIO 33', badge: <StatusBadge tone={sensors.obstacle ? 'warning' : 'success'}>{sensors.obstacle ? 'Obstáculo' : 'Livre'}</StatusBadge> },
-    { icon: ToggleRight, name: 'Fim de curso', pin: 'GPIO 26', badge: <StatusBadge tone={sensors.limit ? 'info' : 'neutral'}>{sensors.limit ? 'Acionado' : 'Não acionado'}</StatusBadge> },
     { icon: Wifi, name: wifi.ssid, pin: `${wifi.stations} cliente(s)`, badge: <StatusBadge tone={wifi.apUp ? 'success' : 'danger'}>{wifi.apUp ? 'Rede ativa' : 'AP caiu'}</StatusBadge> },
   ];
   return (

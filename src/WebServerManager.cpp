@@ -55,26 +55,20 @@ void WebServerManager::serveFile(const String& path) {
 // ---------------------------------------------------------------- JSON
 void WebServerManager::sendStatus() {
   GateStatus s;
-  bool maskedSim = false;
   {
     GateLock lock;
     s = gate_.status();
-#if ENABLE_FAULT_SIM
-    maskedSim = sensors_.limitMasked();
-#endif
   }
   String b;
   b.reserve(1800);
   b += "{\"state\":\"";  b += stateName(s.state);
   b += "\",\"mode\":\""; b += modeName(s.mode);
-  b += "\",\"benchMode\":"; b += ENABLE_BENCH_MODE ? "true" : "false";
-  b += ",\"stateAgeMs\":"; b += s.stateAgeMs;
+  b += "\",\"stateAgeMs\":"; b += s.stateAgeMs;
   b += ",\"uptimeMs\":"; b += millis();
   b += ",\"fault\":{\"code\":\""; b += faultName(s.fault);
   b += "\",\"message\":\""; b += faultMessage(s.fault); b += "\"}";
   b += ",\"sensors\":{\"arrival\":"; b += s.arrival ? "true" : "false";
-  b += ",\"obstacle\":"; b += s.obstacle ? "true" : "false";
-  b += ",\"limit\":"; b += s.limit ? "true" : "false"; b += "}";
+  b += ",\"obstacle\":"; b += s.obstacle ? "true" : "false"; b += "}";
   b += ",\"servo\":{\"angle\":"; b += String(s.servoAngle, 1);
   b += ",\"enabled\":"; b += s.servoEnabled ? "true" : "false"; b += "}";
   b += ",\"leds\":{\"green\":"; b += s.ledGreen ? "true" : "false";
@@ -88,8 +82,6 @@ void WebServerManager::sendStatus() {
   b += ",\"deniedFull\":"; b += s.metrics.deniedFull; b += "}";
   b += ",\"wifi\":{\"ssid\":\"" AP_SSID "\",\"stations\":"; b += WiFi.softAPgetStationNum();
   b += ",\"apUp\":"; b += (WiFi.getMode() & WIFI_AP) ? "true" : "false"; b += "}";
-  b += ",\"faultSim\":{\"enabled\":"; b += ENABLE_FAULT_SIM ? "true" : "false";
-  b += ",\"limitMasked\":"; b += maskedSim ? "true" : "false"; b += "}";
   b += ",\"events\":[";
   for (int i = s.eventCount - 1; i >= 0; i--) {     // do mais novo para o mais antigo
     b += "{\"t\":"; b += s.events[i].t; b += ",\"msg\":\""; b += s.events[i].msg; b += "\"}";
@@ -175,15 +167,6 @@ void WebServerManager::registerRoutes() {
     sendResult(r);
   });
 
-#if ENABLE_FAULT_SIM
-  // Somente no ambiente "faultsim": mascara o fim de curso para ensaiar a falha de posicionamento.
-  server.on("/api/sim/limit", HTTP_POST, [this] {
-    String v = server.arg("masked");
-    if (v != "0" && v != "1") { sendResult({false, 400, "Parametro 'masked' deve ser 0 ou 1"}); return; }
-    { GateLock l; sensors_.setLimitMasked(v == "1"); gate_.logEvent(v == "1" ? "SIM: fim de curso mascarado" : "SIM: fim de curso normal"); }
-    sendResult({true, 200, "Simulacao atualizada"});
-  });
-#endif
 
   server.onNotFound([this] {
     String uri = server.uri();

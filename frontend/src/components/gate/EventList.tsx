@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn';
 
 function toneOf(msg: string): string {
   const m = msg.toLowerCase();
-  if (/falha|lotado|recusado|obstaculo|fim de curso foi|continua acionado/.test(m)) return 'bg-rose-500';
+  if (/falha|lotado|recusado|obstaculo/.test(m)) return 'bg-rose-500';
   if (/expirou|reabrindo|sim:|ajustou/.test(m)) return 'bg-amber-500';
   if (/concluida|fechada|aberta|ativ|conectado|recuperado|liberou/.test(m)) return 'bg-emerald-500';
   return 'bg-brand-400';

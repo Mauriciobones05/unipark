@@ -10,7 +10,7 @@
 
 enum class GateState : uint8_t { INICIALIZANDO, FECHADA, ABRINDO, ABERTA, FECHANDO, FALHA };
 enum class GateMode  : uint8_t { AUTOMATICO, MANUAL };
-enum class FaultCode : uint8_t { NENHUMA, FIM_CURSO_TIMEOUT, FIM_CURSO_PRESO, FIM_CURSO_PERDIDO };
+enum class FaultCode : uint8_t { NENHUMA };
 
 enum class Auth : uint8_t { NENHUMA, ENTRADA, SAIDA };   // passagem autorizada aguardando o veiculo
 
@@ -28,8 +28,7 @@ struct GateInputs {
   bool     obstacle = false;          // passagem: valor filtrado (true = obstaculo)
   bool     obstacleRaw = false;       // passagem: valor bruto (usado como protecao extra)
   uint32_t obstacleChangedAt = 0;     // ultima mudanca do valor filtrado de passagem
-  bool     limit = false;             // fim de curso filtrado (true = acionado = fechada)
-  uint32_t limitChangedAt = 0;        // ultima mudanca do fim de curso filtrado
+
 };
 
 // Resultado de um comando (traduzido em codigo HTTP pela camada web).
@@ -46,7 +45,7 @@ constexpr uint8_t RESP_LOG_SIZE  = 20;
 
 struct GateMetrics {
   uint32_t openCycles = 0;           // aberturas iniciadas
-  uint32_t closeCycles = 0;          // fechamentos confirmados pelo fim de curso
+  uint32_t closeCycles = 0;          // fechamentos concluidos
   uint32_t closeBlockedByObstacle = 0;  // comandos de fechar recusados por haver obstaculo (T02)
   uint32_t reversals = 0;            // fechamentos interrompidos e revertidos por obstaculo (T02)
   uint32_t closeStartedWithObstacle = 0; // DEVE ficar em 0: fechamento iniciado com obstaculo
@@ -64,7 +63,7 @@ struct GateMetrics {
 struct GateStatus {
   GateState state; GateMode mode; FaultCode fault;
   uint32_t  stateAgeMs;
-  bool      arrival, obstacle, limit;
+  bool      arrival, obstacle;
   float     servoAngle; bool servoEnabled;
   bool      ledGreen, ledRed;
   Auth      auth;
@@ -112,7 +111,6 @@ class GateController {
 
  private:
   void setState(GateState s, const char* why);
-  void enterFault(FaultCode f);
   void startOpening(const char* why);
   void startClosing(const char* why);
   bool obstacleBlocked() const { return in_.obstacle || in_.obstacleRaw; }
@@ -129,9 +127,6 @@ class GateController {
   uint32_t   stateSince_ = 0, lastUpdate_ = 0;
   float      angle_ = 0.0f;
   bool       servoEnabled_ = false;
-  bool       limitWaiting_ = false;    // servo ja chegou no angulo fechado, aguardando fim de curso
-  uint32_t   limitWaitSince_ = 0;
-  uint32_t   closeStartedAt_ = 0;
   Auth       auth_ = Auth::NENHUMA;
   uint16_t   occupied_ = 0;
   bool       prevObstacle_ = false;

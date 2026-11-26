@@ -32,9 +32,8 @@ export function GatePage() {
           <CardHeader title="Estado da cancela" icon={<Gauge className="size-4" />} action={<GateStateBadge state={s.state} />} subtitle={`Neste estado há ${fmtDuration(s.stateAgeMs)}`} />
           <div className="mx-auto max-w-xl text-brand-900 dark:text-brand-100"><GateVisual status={s} dim={lost} /></div>
           <p className="mt-2 text-xs text-[var(--text-muted)]">
-            {s.benchMode
-              ? 'Modo de bancada: abertura e fechamento estimados pelo comando do servo, sem confirmação pelo fim de curso.'
-              : 'A abertura é estimada por tempo; só o fechamento é confirmado fisicamente pelo fim de curso.'}
+            A abertura e o fechamento são estimados pelo tempo de comando do servo.
+
           </p>
         </Card>
 
@@ -61,7 +60,6 @@ export function GatePage() {
               <Row k="Falha ativa" v={s.fault.code === 'NENHUMA' ? <StatusBadge tone="success">Nenhuma</StatusBadge> : <StatusBadge tone="danger" pulse>{s.fault.code}</StatusBadge>} />
               <Row k="Tempo ligado" v={fmtDuration(s.uptimeMs)} />
               <Row k="Clientes Wi-Fi" v={s.wifi.stations} />
-              <Row k="Simulação de falha" v={s.faultSim.enabled ? (s.faultSim.limitMasked ? 'Fim de curso mascarado' : 'Habilitada') : 'Desabilitada'} />
             </div>
           </dl>
         </Card>

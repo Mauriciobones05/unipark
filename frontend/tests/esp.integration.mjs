@@ -1,5 +1,5 @@
 // Integração real: navegador -> interface -> API -> ESP32. Movimenta o servo.
-// PC no Wi-Fi Cancela-ESP32, firmware bench e npm run dev:esp em execução.
+// PC no Wi-Fi Cancela-ESP32, firmware do ESP32 e npm run dev:esp em execução.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -100,13 +100,11 @@ try {
   await test('Localhost usa a ESP32 real e recebe estado ao vivo', async () => {
     await page.goto('/#/cancela', { waitUntil: 'domcontentloaded' });
     original = await status(desktop);
-    assert.equal(original.benchMode, true, 'Este roteiro movimenta o servo e exige firmware de bancada');
     assert.notEqual(original.simulator, true, 'O simulador não deve estar ativo');
     assert.equal(original.fault.code, 'NENHUMA');
     assert.equal(original.sensors.arrival, false, 'Deixe o sensor D32 livre durante os comandos');
     assert.equal(original.sensors.obstacle, false, 'Deixe o sensor D33 livre durante os comandos');
     await page.getByRole('heading', { name: 'Cancela', exact: true }).waitFor();
-    await page.getByText(/Modo de bancada: teste do servo sem haste/).waitFor();
     await state(desktop, s => s.state === 'FECHADA', 'posição inicial fechada', 12000);
   });
   await test('Interface altera para manual, abre e fecha o servo', async () => {
@@ -170,7 +168,6 @@ try {
     }
     await mobilePage.goto('/#/cancela', { waitUntil: 'domcontentloaded' });
     await mobilePage.getByRole('heading', { name: 'Cancela', exact: true }).waitFor();
-    assert.equal((await status(phone)).benchMode, true);
     assert.equal(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'Layout deve caber na tela de celular');
     await mode(mobilePage, phone, 'AUTOMATICO');
     await until(async () => (await page.getByRole('button', { name: 'Automático', exact: true }).getAttribute('aria-pressed')) === 'true', 'localhost sincroniza alteração feita no celular');
@@ -193,7 +190,7 @@ try {
 } finally {
   if (desktop) await desktop.setOffline(false).catch(() => {});
   if (phone) await phone.close().catch(() => {});
-  if (original?.benchMode && page && desktop) {
+  if (original && page && desktop) {
     try {
       await nav(page, 'Cancela');
       await mode(page, desktop, 'MANUAL');

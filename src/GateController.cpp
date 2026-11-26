@@ -20,18 +20,12 @@ const char* modeName(GateMode m) { return m == GateMode::AUTOMATICO ? "AUTOMATIC
 const char* faultName(FaultCode f) {
   switch (f) {
     case FaultCode::NENHUMA:           return "NENHUMA";
-    case FaultCode::FIM_CURSO_TIMEOUT: return "FIM_CURSO_TIMEOUT";
-    case FaultCode::FIM_CURSO_PRESO:   return "FIM_CURSO_PRESO";
-    case FaultCode::FIM_CURSO_PERDIDO: return "FIM_CURSO_PERDIDO";
   }
   return "?";
 }
 const char* faultMessage(FaultCode f) {
   switch (f) {
     case FaultCode::NENHUMA:           return "";
-    case FaultCode::FIM_CURSO_TIMEOUT: return "Fim de curso nao confirmou o fechamento no tempo maximo";
-    case FaultCode::FIM_CURSO_PRESO:   return "Fim de curso continua acionado com a cancela aberta";
-    case FaultCode::FIM_CURSO_PERDIDO: return "Fim de curso foi liberado com a cancela fechada";
   }
   return "";
 }
@@ -63,13 +57,6 @@ void GateController::setState(GateState s, const char* why) {
   logEvent(why);
 }
 
-void GateController::enterFault(FaultCode f) {
-  fault_ = f;
-  metrics_.faults++;
-  // Servo permanece no ultimo angulo comandado: nenhum movimento automatico novo.
-  setState(GateState::FALHA, faultMessage(f));
-}
-
 void GateController::startOpening(const char* why) {
   servoEnabled_ = true;
   metrics_.openCycles++;
@@ -83,8 +70,6 @@ void GateController::startClosing(const char* why) {
     return;
   }
   servoEnabled_ = true;
-  limitWaiting_ = false;
-  closeStartedAt_ = in_.now;
   setState(GateState::FECHANDO, why);
 }
 
@@ -122,23 +107,14 @@ void GateController::update(const GateInputs& in) {
 
   switch (state_) {
     case GateState::INICIALIZANDO:
-      if (!cfg_.requireLimitSwitch && !obstacleBlocked()) {
+      if (!obstacleBlocked()) {
         angle_ = cfg_.angleClosed; servoEnabled_ = true;
-        setState(GateState::FECHADA, "Bancada: posicao fechada comandada");
-      } else if (cfg_.requireLimitSwitch && in_.limit) {
-        angle_ = cfg_.angleClosed; servoEnabled_ = true;
-        setState(GateState::FECHADA, "Fim de curso acionado: cancela fechada");
-      } else if (!obstacleBlocked()) {
-        // Posicao desconhecida: assume aberta e faz UMA tentativa de fechamento lento.
-        angle_ = cfg_.angleOpen;
-        startClosing("Fim de curso livre no boot: fechando (tentativa unica)");
+        setState(GateState::FECHADA, "Posicao fechada comandada");
       }
       break;  // com obstaculo: aguarda, sem gerar PWM
 
     case GateState::FECHADA:
-      if (cfg_.requireLimitSwitch && !in_.limit && elapsedMs(in_.now, in_.limitChangedAt) >= cfg_.limitLostMs) {
-        enterFault(FaultCode::FIM_CURSO_PERDIDO);
-      } else if (mode_ == GateMode::AUTOMATICO && in_.arrival && !arrivalHandled_) {
+      if (mode_ == GateMode::AUTOMATICO && in_.arrival && !arrivalHandled_) {
         arrivalHandled_ = true;
         if (occupied_ >= cfg_.capacity) {
           metrics_.deniedFull++;
@@ -157,10 +133,7 @@ void GateController::update(const GateInputs& in) {
       break;
 
     case GateState::ABERTA:
-      if (cfg_.requireLimitSwitch && in_.limit && elapsedMs(in_.now, in_.limitChangedAt) >= cfg_.openStuckMs &&
-          elapsedMs(in_.now, stateSince_) >= cfg_.openStuckMs) {
-        enterFault(FaultCode::FIM_CURSO_PRESO);
-      } else if (mode_ == GateMode::AUTOMATICO && !obstacleBlocked()) {
+      if (mode_ == GateMode::AUTOMATICO && !obstacleBlocked()) {
         // Passagem livre ha closeDelayMs: contagem recomeca a cada obstaculo.
         uint32_t base = (int32_t)(in_.obstacleChangedAt - stateSince_) > 0 ? in_.obstacleChangedAt : stateSince_;
         uint32_t wait = cfg_.closeDelayMs;
@@ -176,18 +149,9 @@ void GateController::update(const GateInputs& in) {
         break;
       }
       moveToward(cfg_.angleClosed, closeRate, dt);
-      if (cfg_.requireLimitSwitch && in_.limit) {
+      if (angle_ == cfg_.angleClosed) {
         metrics_.closeCycles++;
-        setState(GateState::FECHADA, "Fechada (fim de curso confirmou)");
-      } else if (angle_ == cfg_.angleClosed) {
-        if (!cfg_.requireLimitSwitch) {
-          metrics_.closeCycles++;
-          setState(GateState::FECHADA, "Bancada: fechamento estimado por tempo");
-        } else if (!limitWaiting_) { limitWaiting_ = true; limitWaitSince_ = in_.now; }
-        else if (elapsedMs(in_.now, limitWaitSince_) >= cfg_.limitConfirmMs) {
-          metrics_.lastFaultDetectMs = elapsedMs(in_.now, closeStartedAt_);
-          enterFault(FaultCode::FIM_CURSO_TIMEOUT);
-        }
+        setState(GateState::FECHADA, "Fechada (estimado por tempo)");
       }
       break;
 
@@ -261,11 +225,6 @@ CmdResult GateController::requestResetFault() {
     return {false, 409, "Remova o obstaculo da passagem antes de recuperar"};
   }
   fault_ = FaultCode::NENHUMA;
-  if (in_.limit) {                                  // fim de curso confirma posicao fechada
-    angle_ = cfg_.angleClosed; servoEnabled_ = true;
-    setState(GateState::FECHADA, "Recuperado: fim de curso acionado");
-    return {true, 200, "Falha recuperada: cancela fechada"};
-  }
   // Rehoming: uma unica tentativa de fechamento lento a partir do angulo aberto.
   angle_ = cfg_.angleOpen;
   startClosing("Recuperacao: tentativa unica de fechamento");
@@ -328,7 +287,7 @@ GateStatus GateController::status() const {
   GateStatus s;
   s.state = state_; s.mode = mode_; s.fault = fault_;
   s.stateAgeMs = elapsedMs(in_.now, stateSince_);
-  s.arrival = in_.arrival; s.obstacle = in_.obstacle; s.limit = in_.limit;
+  s.arrival = in_.arrival; s.obstacle = in_.obstacle;
   s.servoAngle = angle_; s.servoEnabled = servoEnabled_;
   s.ledGreen = ledGreen(); s.ledRed = ledRed();
   s.auth = auth_; s.capacity = cfg_.capacity; s.occupied = occupied_;

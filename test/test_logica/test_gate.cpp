@@ -9,7 +9,6 @@
 static GateConfig fastCfg(uint16_t cap = 5) {
   GateConfig c; c.capacity = cap; c.authWaitMs = 0;
   c.travelOpenMs = 100; c.travelCloseMs = 150; c.closeDelayMs = 300;
-  c.limitConfirmMs = 200; c.openStuckMs = 60; c.limitLostMs = 40;
   return c;
 }
 
@@ -19,44 +18,28 @@ struct Sim {
   explicit Sim(const GateConfig& cfg) : g(cfg) {}
   GateInputs in;
   uint32_t t = 1000;
-  void init(bool limit) {
-    in.now = t; in.limit = limit; in.limitChangedAt = t; in.obstacleChangedAt = t;
+  void init() {
+    in.now = t; in.obstacleChangedAt = t;
     g.begin(in);
   }
   void run(uint32_t ms) { for (uint32_t i = 0; i < ms; i++) { t++; in.now = t; g.update(in); } }
   void obstacle(bool v) { in.obstacle = in.obstacleRaw = v; in.obstacleChangedAt = t; }
-  void limit(bool v) { in.limit = v; in.limitChangedAt = t; }
   void pass() { obstacle(true); run(30); obstacle(false); run(5); }   // veiculo cruza o sensor de passagem
   void car(bool v) { in.arrivalRawSince = t; run(v ? 60 : 0); in.arrival = v; run(v ? 1 : 0); }   // 60 ms = filtro de chegada
   GateState st() { return g.state(); }
 };
 
-static Sim* mk(bool limit = true, uint16_t cap = 5) { Sim* s = new Sim(cap); s->init(limit); s->run(5); return s; }
-static Sim* openGate(uint16_t cap = 5) { Sim* s = mk(true, cap); s->car(true); s->limit(false); s->run(105); s->car(false); return s; }   // fim de curso solta ao abrir
+static Sim* mk(uint16_t cap = 5) { Sim* s = new Sim(cap); s->init(); s->run(5); return s; }
+static Sim* openGate(uint16_t cap = 5) { Sim* s = mk(cap); s->car(true); s->run(105); s->car(false); return s; }
 
 void setUp() {}
 void tearDown() {}
 
-void test_boot_com_fim_de_curso_fica_fechada() {
-  Sim* s = mk(true);
+void test_boot_fica_fechada() {
+  Sim* s = mk();
   TEST_ASSERT_EQUAL(GateState::FECHADA, s->st());
   TEST_ASSERT_TRUE(s->g.ledRed());
   delete s;
-}
-
-void test_boot_sem_fim_de_curso_tenta_uma_vez_e_falha() {
-  Sim* s = mk(false);
-  TEST_ASSERT_EQUAL(GateState::FECHANDO, s->st());
-  s->run(150 + 200 + 20);
-  TEST_ASSERT_EQUAL(GateState::FALHA, s->st());
-  TEST_ASSERT_EQUAL(FaultCode::FIM_CURSO_TIMEOUT, s->g.fault());
-  delete s;
-}
-
-void test_boot_com_obstaculo_nao_gera_pwm() {
-  Sim s; s.in.obstacle = s.in.obstacleRaw = true; s.init(false); s.run(500);
-  TEST_ASSERT_EQUAL(GateState::INICIALIZANDO, s.st());
-  TEST_ASSERT_FALSE(s.g.servoEnabled());
 }
 
 void test_chegada_abre_e_mede_tempo_de_resposta() {
@@ -71,13 +54,13 @@ void test_chegada_abre_e_mede_tempo_de_resposta() {
   delete s;
 }
 
-void test_fecha_sozinha_apos_atraso_e_confirma_no_fim_de_curso() {
+void test_fecha_sozinha_apos_atraso_estimando_por_tempo() {
   Sim* s = openGate();
   s->run(250);
   TEST_ASSERT_EQUAL(GateState::ABERTA, s->st());      // ainda dentro do atraso
   s->run(100);
   TEST_ASSERT_EQUAL(GateState::FECHANDO, s->st());
-  s->run(60); s->limit(true); s->run(5);
+  s->run(160);
   TEST_ASSERT_EQUAL(GateState::FECHADA, s->st());
   TEST_ASSERT_EQUAL_UINT32(1, s->g.metrics().closeCycles);
   delete s;
@@ -115,61 +98,13 @@ void test_obstaculo_raw_bloqueia_antes_do_filtro() {
   delete s;
 }
 
-void test_timeout_do_fim_de_curso_gera_falha_e_bloqueia_comandos() {
-  Sim* s = openGate();
-  s->run(330);
-  TEST_ASSERT_EQUAL(GateState::FECHANDO, s->st());
-  s->run(150 + 200 + 20);                // fim de curso nunca aciona
-  TEST_ASSERT_EQUAL(GateState::FALHA, s->st());
-  TEST_ASSERT_EQUAL(FaultCode::FIM_CURSO_TIMEOUT, s->g.fault());
-  TEST_ASSERT_TRUE(s->g.metrics().lastFaultDetectMs <= 150 + 200 + 5);
-  TEST_ASSERT_EQUAL(409, s->g.requestClose().http);
-  TEST_ASSERT_EQUAL(409, s->g.requestOpen().http);
-  s->run(5000);
-  TEST_ASSERT_EQUAL(GateState::FALHA, s->st());   // nenhum movimento automatico
-  delete s;
-}
-
-void test_recuperacao_com_fim_de_curso_acionado() {
-  Sim* s = openGate();
-  s->run(330 + 150 + 220);
-  TEST_ASSERT_EQUAL(GateState::FALHA, s->st());
-  s->limit(true); s->run(5);
-  CmdResult r = s->g.requestResetFault();
-  TEST_ASSERT_TRUE(r.ok);
-  TEST_ASSERT_EQUAL(GateState::FECHADA, s->st());
-  TEST_ASSERT_EQUAL(FaultCode::NENHUMA, s->g.fault());
-  delete s;
-}
-
-void test_recuperacao_sem_fim_de_curso_faz_tentativa_unica() {
-  Sim* s = openGate();
-  s->run(330 + 150 + 220);
-  TEST_ASSERT_TRUE(s->g.requestResetFault().ok);
-  TEST_ASSERT_EQUAL(GateState::FECHANDO, s->st());
-  s->run(150 + 200 + 20);
-  TEST_ASSERT_EQUAL(GateState::FALHA, s->st());   // falhou de novo: sem repeticao
-  delete s;
-}
-
-void test_recuperacao_recusada_com_obstaculo_ou_sem_falha() {
-  Sim* s = mk();
-  TEST_ASSERT_EQUAL(409, s->g.requestResetFault().http);
-  delete s;
-  s = openGate(); s->run(330 + 150 + 220);
-  s->obstacle(true); s->run(1);
-  TEST_ASSERT_EQUAL(409, s->g.requestResetFault().http);
-  TEST_ASSERT_EQUAL(GateState::FALHA, s->st());
-  delete s;
-}
-
 void test_modo_manual_nao_abre_sozinho_mas_aceita_comandos() {
   Sim* s = mk();
   s->g.requestMode(GateMode::MANUAL);
   s->car(true); s->run(200);
   TEST_ASSERT_EQUAL(GateState::FECHADA, s->st());
   TEST_ASSERT_TRUE(s->g.requestOpen().ok);
-  s->limit(false); s->run(110);
+  s->run(110);
   TEST_ASSERT_EQUAL(GateState::ABERTA, s->st());
   s->run(2000);
   TEST_ASSERT_EQUAL(GateState::ABERTA, s->st());  // nao fecha sozinha
@@ -183,23 +118,6 @@ void test_comandos_incompativeis_sao_recusados() {
   s->g.requestOpen();
   TEST_ASSERT_EQUAL(409, s->g.requestClose().http);   // abrindo
   TEST_ASSERT_EQUAL(409, s->g.requestOpen().http);    // ja abrindo
-  delete s;
-}
-
-void test_fim_de_curso_preso_com_cancela_aberta_gera_falha() {
-  Sim* s = openGate();
-  s->limit(true);                         // chave "colada" mesmo com a cancela aberta
-  s->run(100);
-  TEST_ASSERT_EQUAL(GateState::FALHA, s->st());
-  TEST_ASSERT_EQUAL(FaultCode::FIM_CURSO_PRESO, s->g.fault());
-  delete s;
-}
-
-void test_fim_de_curso_perdido_com_cancela_fechada_gera_falha() {
-  Sim* s = mk();
-  s->limit(false); s->run(100);
-  TEST_ASSERT_EQUAL(GateState::FALHA, s->st());
-  TEST_ASSERT_EQUAL(FaultCode::FIM_CURSO_PERDIDO, s->g.fault());
   delete s;
 }
 
@@ -232,7 +150,7 @@ void test_entrada_automatica_conta_vaga_na_passagem() {
 void test_lotado_nega_entrada_e_mantem_fechada() {
   Sim* s = openGate(1);
   s->pass();                                        // 1/1
-  s->run(400); s->limit(true); s->run(400);         // fecha
+  s->run(800);                                      // fecha
   TEST_ASSERT_EQUAL(GateState::FECHADA, s->st());
   s->car(true); s->run(100);
   TEST_ASSERT_EQUAL(GateState::FECHADA, s->st());
@@ -249,7 +167,7 @@ void test_operador_libera_saida_e_decrementa() {
   TEST_ASSERT_TRUE(s->g.requestSetOccupied(2).ok);
   TEST_ASSERT_EQUAL(400, s->g.requestSetOccupied(6).http);
   TEST_ASSERT_TRUE(s->g.requestReleaseExit().ok);
-  s->limit(false); s->run(110);
+  s->run(110);
   TEST_ASSERT_EQUAL(GateState::ABERTA, s->st());
   TEST_ASSERT_EQUAL(409, s->g.requestReleaseExit().http);   // ja ha autorizacao
   s->pass();
@@ -261,7 +179,7 @@ void test_operador_libera_saida_e_decrementa() {
 void test_operador_libera_entrada_em_modo_manual() {
   Sim* s = mk(); s->g.requestMode(GateMode::MANUAL);
   TEST_ASSERT_TRUE(s->g.requestReleaseEntry().ok);
-  s->limit(false); s->run(110);
+  s->run(110);
   s->pass();
   TEST_ASSERT_EQUAL_UINT16(1, s->g.occupied());
   delete s;
@@ -269,30 +187,18 @@ void test_operador_libera_entrada_em_modo_manual() {
 
 void test_autorizacao_expira_se_ninguem_passa() {
   Sim* s = mk(); s->g.requestMode(GateMode::MANUAL);
-  s->g.requestReleaseEntry(); s->limit(false); s->run(110);
+  s->g.requestReleaseEntry(); s->run(110);
   TEST_ASSERT_TRUE(s->g.requestClose().ok);         // operador desiste
-  s->run(160); s->limit(true); s->run(5);
+  s->run(165);
   TEST_ASSERT_EQUAL(GateState::FECHADA, s->st());
   TEST_ASSERT_EQUAL(Auth::NENHUMA, s->g.auth());
   TEST_ASSERT_EQUAL_UINT16(0, s->g.occupied());
   delete s;
 }
 
-void test_liberar_em_falha_e_recusado() {
-  Sim* s = mk(false);                               // boot sem fim de curso
-  s->run(500);
-  TEST_ASSERT_EQUAL(GateState::FALHA, s->st());
-  TEST_ASSERT_EQUAL(409, s->g.requestReleaseEntry().http);
-  delete s;
-}
 
-static GateConfig benchCfg() {
-  GateConfig c = fastCfg(); c.requireLimitSwitch = false;
-  return c;
-}
-
-void test_bancada_ciclo_automatico_conta_passagem_e_fecha_sem_chave() {
-  Sim s(benchCfg()); s.init(false); s.run(1000);
+void test_ciclo_automatico_conta_passagem_e_fecha() {
+  Sim s(fastCfg()); s.init(); s.run(1000);
   TEST_ASSERT_EQUAL(GateState::FECHADA, s.st());
   s.car(true); s.run(110); s.car(false);
   TEST_ASSERT_EQUAL(GateState::ABERTA, s.st());
@@ -305,22 +211,8 @@ void test_bancada_ciclo_automatico_conta_passagem_e_fecha_sem_chave() {
   TEST_ASSERT_EQUAL(FaultCode::NENHUMA, s.g.fault());
 }
 
-void test_bancada_chave_pressionada_nao_interrompe_movimento() {
-  Sim s(benchCfg()); s.init(true); s.run(5);
-  s.g.requestMode(GateMode::MANUAL);
-  TEST_ASSERT_TRUE(s.g.requestOpen().ok); s.run(1000);
-  TEST_ASSERT_EQUAL(GateState::ABERTA, s.st());
-  TEST_ASSERT_TRUE(s.g.requestClose().ok); s.run(100);
-  TEST_ASSERT_EQUAL(GateState::FECHANDO, s.st());
-  s.run(100);
-  TEST_ASSERT_EQUAL(GateState::FECHADA, s.st());
-  TEST_ASSERT_EQUAL_FLOAT(0.0f, s.g.servoAngle());
-  s.limit(false); s.run(1000);
-  TEST_ASSERT_EQUAL(FaultCode::NENHUMA, s.g.fault());
-}
-
-void test_bancada_obstaculo_bloqueia_fechamento_e_reabre_com_sinal_raw() {
-  Sim s(benchCfg()); s.init(false); s.run(5);
+void test_obstaculo_bloqueia_fechamento_e_reabre_com_sinal_raw() {
+  Sim s(fastCfg()); s.init(); s.run(5);
   s.car(true); s.run(110); s.car(false);
   s.obstacle(true); s.run(1000);
   TEST_ASSERT_EQUAL(GateState::ABERTA, s.st());
@@ -336,8 +228,8 @@ void test_bancada_obstaculo_bloqueia_fechamento_e_reabre_com_sinal_raw() {
   TEST_ASSERT_EQUAL(FaultCode::NENHUMA, s.g.fault());
 }
 
-void test_bancada_aguarda_passagem_livre_antes_de_acionar_servo_no_boot() {
-  Sim s(benchCfg()); s.obstacle(true); s.init(false); s.run(1000);
+void test_boot_com_obstaculo_nao_gera_pwm() {
+  Sim s(fastCfg()); s.obstacle(true); s.init(); s.run(1000);
   TEST_ASSERT_EQUAL(GateState::INICIALIZANDO, s.st());
   TEST_ASSERT_FALSE(s.g.servoEnabled());
   s.obstacle(false); s.run(5);
@@ -347,32 +239,22 @@ void test_bancada_aguarda_passagem_livre_antes_de_acionar_servo_no_boot() {
 
 int main() {
   UNITY_BEGIN();
-  RUN_TEST(test_boot_com_fim_de_curso_fica_fechada);
-  RUN_TEST(test_boot_sem_fim_de_curso_tenta_uma_vez_e_falha);
-  RUN_TEST(test_boot_com_obstaculo_nao_gera_pwm);
+  RUN_TEST(test_boot_fica_fechada);
   RUN_TEST(test_chegada_abre_e_mede_tempo_de_resposta);
-  RUN_TEST(test_fecha_sozinha_apos_atraso_e_confirma_no_fim_de_curso);
+  RUN_TEST(test_fecha_sozinha_apos_atraso_estimando_por_tempo);
   RUN_TEST(test_obstaculo_impede_fechamento_automatico_e_por_comando);
   RUN_TEST(test_obstaculo_durante_fechamento_reabre);
   RUN_TEST(test_obstaculo_raw_bloqueia_antes_do_filtro);
-  RUN_TEST(test_timeout_do_fim_de_curso_gera_falha_e_bloqueia_comandos);
-  RUN_TEST(test_recuperacao_com_fim_de_curso_acionado);
-  RUN_TEST(test_recuperacao_sem_fim_de_curso_faz_tentativa_unica);
-  RUN_TEST(test_recuperacao_recusada_com_obstaculo_ou_sem_falha);
   RUN_TEST(test_modo_manual_nao_abre_sozinho_mas_aceita_comandos);
   RUN_TEST(test_comandos_incompativeis_sao_recusados);
-  RUN_TEST(test_fim_de_curso_preso_com_cancela_aberta_gera_falha);
-  RUN_TEST(test_fim_de_curso_perdido_com_cancela_fechada_gera_falha);
   RUN_TEST(test_filtro_rejeita_pulso_curto_e_aceita_estavel);
   RUN_TEST(test_entrada_automatica_conta_vaga_na_passagem);
   RUN_TEST(test_lotado_nega_entrada_e_mantem_fechada);
   RUN_TEST(test_operador_libera_saida_e_decrementa);
   RUN_TEST(test_operador_libera_entrada_em_modo_manual);
   RUN_TEST(test_autorizacao_expira_se_ninguem_passa);
-  RUN_TEST(test_liberar_em_falha_e_recusado);
-  RUN_TEST(test_bancada_ciclo_automatico_conta_passagem_e_fecha_sem_chave);
-  RUN_TEST(test_bancada_chave_pressionada_nao_interrompe_movimento);
-  RUN_TEST(test_bancada_obstaculo_bloqueia_fechamento_e_reabre_com_sinal_raw);
-  RUN_TEST(test_bancada_aguarda_passagem_livre_antes_de_acionar_servo_no_boot);
+  RUN_TEST(test_ciclo_automatico_conta_passagem_e_fecha);
+  RUN_TEST(test_obstaculo_bloqueia_fechamento_e_reabre_com_sinal_raw);
+  RUN_TEST(test_boot_com_obstaculo_nao_gera_pwm);
   return UNITY_END();
 }

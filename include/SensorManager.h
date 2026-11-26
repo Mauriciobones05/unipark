@@ -1,5 +1,5 @@
 #pragma once
-// Leitura e filtragem dos 3 sensores digitais (chegada, passagem, fim de curso).
+// Leitura e filtragem dos 2 sensores digitais (chegada e passagem).
 #include <Arduino.h>
 #include "DebounceFilter.h"
 #include "GateController.h"
@@ -12,16 +12,9 @@ class SensorManager {
   // Copia as leituras para a estrutura usada pela maquina de estados.
   GateInputs inputs(uint32_t now) const;
 
-#if ENABLE_FAULT_SIM
-  // Somente ensaios: faz o fim de curso "parecer" solto (simula falta de confirmacao).
-  void setLimitMasked(bool m) { limitMasked_ = m; }
-  bool limitMasked() const { return limitMasked_; }
-#endif
+
 
  private:
   static bool readActive(uint8_t pin, bool activeLow) { return (digitalRead(pin) == LOW) == activeLow; }
-  DebounceFilter arrival_, obstacle_, limit_;
-#if ENABLE_FAULT_SIM
-  bool limitMasked_ = false;
-#endif
+  DebounceFilter arrival_, obstacle_;
 };

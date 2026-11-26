@@ -46,7 +46,7 @@ export function GateControls({ status }: { status: Status }) {
           Reconhecer / recuperar falha
         </Button>
       )}
-      <p className="text-xs text-[var(--text-muted)]">Os botões só fazem pedidos: a cancela decide pelas regras de segurança (obstáculo, fim de curso, falha).</p>
+      <p className="text-xs text-[var(--text-muted)]">Os botões só fazem pedidos: a cancela decide pelas regras de segurança (obstáculo, falha).</p>
     </div>
   );
 }
