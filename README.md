@@ -73,7 +73,7 @@ solto; para a montagem com haste e confirmação física, grave novamente o ambi
 | 4 | Decisões locais pelo estado físico medido | `GateController` (independe do Wi-Fi) |
 | 5 | Estados, transições, comandos inválidos | `docs/maquina_estados.md` (409/400) |
 | 6 | Alimentação, níveis, acionamento | `docs/componentes.md` |
-| 7 | Perda de comunicação + outra falha física | Wi-Fi (T04) e fim de curso (T05) |
+| 7 | Perda de comunicação + outra falha física | Wi-Fi (T04) |
 | 8 | ≥ 3 critérios mensuráveis | T01–T06 (`docs/testes.md`) |
 | 9 | Dois desafios técnicos | `docs/testes.md` §4 |
 | 10 | Operação física completa | Ciclo chegada → abre → livre → fecha |
@@ -104,7 +104,6 @@ Cancela_Inteligente_ESP32/
 | Servo (PWM) | 18 |
 | LED verde | 16 |
 | LED vermelho | 17 |
-| Fim de curso (NO, pull-up interno) | 26 |
 
 Alimentação: ESP32 e sensores (3,3 V) pela USB; servo em **5 V externo ≥ 1 A**, GND comum, capacitor 470–1000 µF. Detalhes em `docs/componentes.md`. **Alimente os FC-51 com 3,3 V, nunca 5 V.**
 
@@ -166,7 +165,6 @@ Depois do `build`, rode `uploadfs`. Com o PC conectado ao Wi-Fi do ESP32, o `dev
 | `angleClosed` / `angleOpen` | 0° / 90° | Posição do palito (calibrar, ver `docs/montagem.md` §12) |
 | `travelOpenMs` / `travelCloseMs` | 1000 / 1500 ms | Duração estimada dos movimentos |
 | `closeDelayMs` | 3000 ms | Espera antes do fechamento automático |
-| `limitConfirmMs` | 1500 ms | Prazo do fim de curso depois que o servo chega |
 | `FILTER_*` | ver arquivo | Filtros dos sensores |
 | `AP_SSID` / `AP_PASSWORD` | Cancela-ESP32 / cancela123 | Rede Wi-Fi |
 
@@ -181,9 +179,8 @@ Siga `docs/testes.md` §1: `pio run -e hw_leds -t upload` (e `hw_arrival`, `hw_o
 1. **Boot:** servo sem PWM; fim de curso acionado → FECHADA. Se solto, uma tentativa de fechamento; falhou → FALHA.
 2. **Chegada** (60 ms estável) em modo automático → ABRINDO → ABERTA (estimada por tempo) → LED verde.
 3. **Passagem livre** por 3 s → FECHANDO. Obstáculo a qualquer momento → reabre.
-4. **Fim de curso** confirma → FECHADA. Não confirmou no prazo → FALHA.
-5. Botões do painel só **pedem**; a máquina de estados decide (200/400/409).
-6. A passagem do veículo pelo sensor de passagem atualiza as vagas (entrada: −1 vaga livre; saída: +1).
+4. Botões do painel só **pedem**; a máquina de estados decide (200/400/409).
+5. A passagem do veículo pelo sensor de passagem atualiza as vagas (entrada: −1 vaga livre; saída: +1).
 
 ## Roteiro de apresentação (≈ 10 min)
 
@@ -228,8 +225,7 @@ Próximos passos / responsável / prazo: ___________________________
 
 ## Limitações conhecidas
 
-- **Abertura nunca é confirmada fisicamente**, só estimada por tempo (um único fim de curso, na posição fechada).
-- Um fim de curso não diferencia causas (fio solto, chave desalinhada, servo sem energia): todas viram `FIM_CURSO_TIMEOUT`.
+- **Abertura nunca é confirmada fisicamente**, só estimada por tempo.
 - FC-51 sofre com luz ambiente, cor e brilho do carrinho; em 3,3 V o alcance é menor.
 - Sem autenticação nos comandos; a segurança do acesso depende da senha do Wi-Fi (WPA2). Uso didático.
 - AP aceita até 4 clientes. Não há persistência de log após reinício.
