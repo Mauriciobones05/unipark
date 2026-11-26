@@ -24,7 +24,7 @@ que um celular conectado à cancela a controle diretamente.
 
 ## Teste de integração pelo navegador
 
-Pré-requisitos: firmware `bench` gravado (servo solto, sem haste), sensores D32 e
+Pré-requisitos: firmware `esp32dev` gravado (servo solto ou com palito), sensores D32 e
 D33 livres, PC conectado à cancela, Microsoft Edge instalado e `npm run dev:esp`
 em execução. O teste movimenta o servo e usa as APIs reais, sem simulador.
 

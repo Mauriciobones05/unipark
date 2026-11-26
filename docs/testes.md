@@ -26,11 +26,10 @@ pio run -e <ambiente> -t upload ; pio device monitor
 | 2 | `hw_arrival` | `t2_sensor_chegada.cpp` | Serial mostra VEICULO/livre; LED verde espelha o sensor |
 | 3 | `hw_obstacle` | `t3_sensor_obstaculo.cpp` | Serial mostra OBSTACULO/livre; LED vermelho espelha |
 | 4 | `hw_servo` | `t4_servo.cpp` | Servo alterna entre `angleClosed` e `angleOpen` a cada 2 s. **Use para calibrar** |
-| 5 | `hw_limit` | `t5_fim_de_curso.cpp` | Pressionar a chave imprime ACIONADO. Várias linhas = repique (normal) |
 | 6 | `hw_wifi` | `t6_wifi_ap.cpp` | Rede `Cancela-ESP32` aparece; serial conta clientes |
 | 7 | `hw_http` | `t7_http.cpp` | `http://192.168.4.1/` mostra "ola do ESP32" |
 
-Ordem sugerida: 1 → 5 → 2 → 3 → 6 → 7 → 4 (servo por último, já com a fonte externa e o palito sem tocar na bancada).
+Ordem sugerida: 1 → 2 → 3 → 6 → 7 → 4 (servo por último, já com a fonte externa e o palito sem tocar na bancada).
 
 ## 1b. Teste do estacionamento no hardware (a executar)
 
@@ -47,7 +46,7 @@ pio test -e native
 ```
 
 Exige `gcc/g++` no PATH (no Windows: instale MSYS2/MinGW-w64). Cobre: boot, abertura, fechamento automático,
-obstáculo (20 recusas), reversão, timeout, FALHA, bloqueios, recuperação, modo manual, falhas do fim de curso e o filtro.
+obstáculo (20 recusas), reversão, bloqueios, modo manual, estacionamento e o filtro.
 
 ## 3. Critérios de desempenho
 
@@ -59,8 +58,8 @@ obstáculo (20 recusas), reversão, timeout, FALHA, bloqueios, recuperação, mo
 | T02 | 20/20 tentativas de fechar com obstáculo bloqueadas | Contadores `closeBlockedByObstacle`, `reversals`, `closeStartedWithObstacle` (deve ser 0) | ✅ | ⬜ | _preencher_ |
 | T03 | ≥ 19/20 comandos válidos em ≤ 1 s | `tools/t03_comunicacao.ps1` (mede no cliente, gera CSV) | ✅ | ⬜ | _preencher_ |
 | T04 | Proteções locais continuam sem cliente | Laço de segurança independente do HTTP | ✅ | ⬜ | _preencher_ |
-| T05 | Falha de posicionamento detectada no timeout | `FIM_CURSO_TIMEOUT`; `lastFaultDetectMs` (padrão ≈ 3000 ms) | ✅ | ⬜ | _preencher_ |
-| T06 | Recuperação volta a operação segura | `POST /api/reset-fault` | ✅ | ⬜ | _preencher_ |
+| T05 | _Removido_ (dependia do fim de curso) | – | – | – | – |
+| T06 | _Removido_ (dependia da falha do T05) | – | – | – | – |
 
 ### T01 — Tempo de resposta
 
@@ -92,24 +91,6 @@ Conectado à rede do ESP32: `powershell -ExecutionPolicy Bypass -File tools\t03_
 5. Reconecte e abra `http://192.168.4.1`: o painel volta a atualizar e a lista de eventos mostra o que ocorreu.
 6. Anote tudo na planilha. *(O estado da conexão é "cliente desconectado". A queda do próprio Access Point só pode ser simulada reiniciando o ESP32.)*
 
-### T05 / Falha 2 — Ausência de confirmação do fim de curso
-
-Escolha **um** método (sem danificar nada):
-
-- **A (recomendado, sem riscos):** grave o ambiente `faultsim` (`pio run -e faultsim -t upload`). Com a cancela ABERTA, execute `POST /api/sim/limit?masked=1` (no PowerShell: `Invoke-RestMethod -Method Post "http://192.168.4.1/api/sim/limit?masked=1"`). Esta rota **só existe nesse ambiente** e não aparece na interface.
-- **B (físico):** desconecte um dos fios do fim de curso (com o sistema desligado), religue e ensaie.
-
-Procedimento:
-1. Garanta cancela ABERTA, sem obstáculo.
-2. Peça o fechamento (botão ou aguarde o automático) e cronometre.
-3. Em ≈ `travelCloseMs + limitConfirmMs` (3000 ms padrão) o estado deve ir a FALHA; o LED vermelho pisca rápido e o painel mostra a mensagem. Leia `lastFaultDetectMs` em `/api/metrics`.
-4. Tente **FECHAR** e **ABRIR**: devem ser recusados (409).
-5. Restaure a condição normal (`masked=0` ou reconecte o fio; no método B o fim de curso precisa estar pressionado ou livre conforme o caso).
-6. Clique **RECUPERAR FALHA**. Resultado esperado: com o fim de curso acionado vai a FECHADA; sem ele, uma única tentativa (e FALHA de novo se não confirmar).
-
-### T06 — Recuperação
-
-Após o passo 6 acima, confirme: estado FECHADA, LED vermelho fixo, nova abertura/fechamento normais.
 
 ## 4. Desafios técnicos (modelo de registro)
 
@@ -131,13 +112,11 @@ Registrar: problema observado → teste → resultado → decisão (ex.: ajuste 
 | Item | Procedimento | Resultado | Decisão técnica |
 |---|---|---|---|
 | Obstáculo | Ver T02 | _preencher_ | |
-| Timeout de posicionamento | Ver T05 | _preencher_ | |
-| Validação do fim de curso | Pressionar com a cancela aberta (→ `FIM_CURSO_PRESO`) e soltar com ela fechada (→ `FIM_CURSO_PERDIDO`) | _preencher_ | |
 | Alimentação do servo | Medir a tensão do servo (multímetro) durante o movimento, com e sem capacitor; observar reinícios do ESP32 | _preencher_ | |
 
 ## 5. O que os testes NÃO provam
 
-- A abertura completa do palito (sem sensor de fim de curso aberto).
+- A posição real do palito: aberta e fechada são estimadas por tempo (sem fim de curso).
 - Funcionamento sob luz solar, carrinhos escuros/espelhados, vibração.
 - Segurança elétrica da sua montagem: confira com o multímetro antes de energizar (ver `montagem.md`).
 

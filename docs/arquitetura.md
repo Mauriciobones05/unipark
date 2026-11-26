@@ -7,7 +7,6 @@ flowchart LR
   subgraph HW[Hardware]
     S1[FC-51 chegada GPIO32] --> SM
     S2[FC-51 passagem GPIO33] --> SM
-    FC[Fim de curso GPIO26] --> SM
     SD[ServoDriver LEDC GPIO18] --> SV[SG90 + palito]
     LD[LEDs GPIO16/17]
   end
@@ -73,7 +72,6 @@ O ESP32 cria o Access Point `Cancela-ESP32` (senha `cancela123`, canal 6, IP `19
 | `POST /api/release-entry` | Operador libera UMA entrada (exige vaga e cancela sem falha) | 200 / 409 |
 | `POST /api/release-exit` | Operador libera UMA saída (exige veículo dentro) | 200 / 409 |
 | `POST /api/parking/occupied` (`value=N`) | Ajusta a ocupação (0 a capacidade) | 200 / 400 |
-| `POST /api/sim/limit` (`masked=0\|1`) | **Só no ambiente `faultsim`**: mascara o fim de curso | 200 / 400 |
 
 Resposta de comandos: `{"ok":true|false,"message":"..."}`. Rotas inexistentes: 404 em JSON. O firmware não possui caminho que gere 500 deliberadamente.
 
@@ -83,10 +81,9 @@ Exemplo de `GET /api/status`:
 {"state":"ABERTA","mode":"AUTOMATICO","stateAgeMs":2310,"uptimeMs":48000,
  "fault":{"code":"NENHUMA","message":""},
  "parking":{"capacity":5,"occupied":2,"free":3,"auth":"NENHUMA","entries":4,"exits":2,"deniedFull":0},
- "sensors":{"arrival":false,"obstacle":false,"limit":false},
+ "sensors":{"arrival":false,"obstacle":false},
  "servo":{"angle":90.0,"enabled":true},"leds":{"green":true,"red":false},
  "wifi":{"ssid":"Cancela-ESP32","stations":1,"apUp":true},
- "faultSim":{"enabled":false,"limitMasked":false},
  "events":[{"t":45690,"msg":"Aberta (estimado por tempo)"}]}
 ```
 
@@ -100,4 +97,4 @@ Exemplo de `GET /api/status`:
 
 ## Filtragem (Desafio 1)
 
-`DebounceFilter` só muda o valor depois que a leitura bruta ficou estável por um tempo: chegada 60 ms liga / 150 ms desliga; passagem 20 ms liga / 300 ms desliga (detecta rápido, libera devagar); fim de curso 30 ms. Além disso o valor **bruto** do sensor de passagem também bloqueia o fechamento, sem esperar o filtro.
+`DebounceFilter` só muda o valor depois que a leitura bruta ficou estável por um tempo: chegada 60 ms liga / 150 ms desliga; passagem 20 ms liga / 300 ms desliga (detecta rápido, libera devagar). Além disso o valor **bruto** do sensor de passagem também bloqueia o fechamento, sem esperar o filtro.

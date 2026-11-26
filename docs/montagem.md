@@ -10,7 +10,7 @@ Itens de `componentes.md` + capacitor 470–1000 µF, fita adesiva/cola quente, 
 
 ## 1. Identificando os pinos do ESP32 DevKit V1
 
-- A placa tem os nomes impressos ao lado dos pinos (ex.: `D32`, `D33`, `D26`, `D18`, `D16`/`RX2`, `D17`/`TX2`, `3V3`, `GND`, `VIN`). **`D32` = GPIO 32.**
+- A placa tem os nomes impressos ao lado dos pinos (ex.: `D32`, `D33`, `D18`, `D16`/`RX2`, `D17`/`TX2`, `3V3`, `GND`, `VIN`). **`D32` = GPIO 32.**
 - Há 15 pinos de cada lado. Confira os nomes impressos na SUA placa; algumas variantes mudam a ordem.
 - Conector USB fica numa ponta; deixe-o voltado para fora da protoboard para acessar o cabo.
 - `3V3` = saída de 3,3 V. `VIN` = 5 V vindo da USB (**não use VIN para o servo**).
@@ -88,21 +88,8 @@ Cadeia: `D17 (GPIO 17)` → resistor 220 Ω → ânodo (perna longa) → cátodo
 
 Igual ao anterior, usando `D16` (GPIO 16). Um resistor para cada LED. Se o LED não acender, vire-o (polaridade).
 
-## 11. Fim de curso
+## 11. Prendendo o palito no servo
 
-Microinterruptor com 3 terminais: **COM**, **NO** (normalmente aberto), **NC** (normalmente fechado), geralmente marcados no corpo.
-
-| Terminal | Liga em | Função |
-|---|---|---|
-| COM | trilho GND | Comum |
-| NO | `D26` (GPIO 26) | Fecha para GND ao ser pressionado |
-| NC | **sem ligação** | Não usado |
-
-Não precisa de resistor externo: o firmware ativa o pull-up interno. Quando apertado, o GPIO lê LOW (= cancela fechada).
-
-Instalação mecânica: fixe a chave de modo que o **palito horizontal (fechado)** pressione a alavanca dela, sem forçar demais. Ao levantar o palito, a chave tem que soltar. Use fita dupla-face ou cola quente. Se usar fios longos, torça os fios para reduzir ruído.
-
-## 12. Prendendo o palito no servo
 
 1. Escolha o braço (horn) de **uma haste**, na parte do kit do SG90.
 2. Com o servo **já em um ângulo conhecido** (rode o teste `hw_servo` (teste 4 de `testes.md`)), encaixe o braço de modo que o palito fique **horizontal** quando o código manda `angleClosed`.
@@ -115,10 +102,10 @@ Instalação mecânica: fixe a chave de modo que o **palito horizontal (fechado)
 Os ângulos 0° e 90° são só ponto de partida. No `config.h` (`GateConfig`) ajuste `angleClosed` e `angleOpen`:
 1. Comece pelo meio: ponha `angleClosed = 20` e `angleOpen = 80`, grave `hw_servo`.
 2. Mude de 5 em 5°, regravando. Verifique que o palito **não** raspa na bancada e que o servo **não** fica "zumbindo" (zumbido = está forçando contra um obstáculo).
-3. Escolha `angleClosed` que deixe o palito pressionando suavemente o fim de curso e `angleOpen` quase vertical.
+3. Escolha `angleClosed` que deixe o palito horizontal sem raspar na bancada e `angleOpen` quase vertical.
 4. Servo aquecendo ou zumbindo = pare e reduza o ângulo.
 
-## 13. Posicionando os sensores para o Hot Wheels
+## 12. Posicionando os sensores para o Hot Wheels
 
 - **Chegada (GPIO 32):** na lateral da pista, antes da cancela, apontando para o lado por onde o carrinho passa, a 2–6 cm.
 - **Passagem (GPIO 33):** logo abaixo do palito, a 2–6 cm do ponto onde o palito desce, olhando para a região em que o carrinho (ou um dedo) fica quando a cancela poderia atingi-lo.
@@ -126,14 +113,14 @@ Os ângulos 0° e 90° são só ponto de partida. No `config.h` (`GateConfig`) a
 - Os dois sensores não devem "se ver": ângulo de 90° entre eles ou uma barreira de papel.
 - Teste com o programa 2 e 3 e ajuste o potenciômetro até detectar o carrinho com estabilidade e não detectar a bancada.
 
-## 14. Teste das ligações antes de energizar
+## 13. Teste das ligações antes de energizar
 
 Com o multímetro em **continuidade** (bipe), ESP32 e fonte desligados:
 
 - [ ] `3V3` ↔ `GND`: **não deve** apitar (curto).
 - [ ] +5 V da fonte ↔ trilho 3,3 V: **não deve** apitar.
 - [ ] GND da fonte ↔ GND do ESP32: **deve** apitar.
-- [ ] Cada sinal (D32, D33, D18, D26, D16, D17) ↔ GND e ↔ 3V3: **não deve** apitar (exceto D26 com a chave apertada ↔ GND).
+- [ ] Cada sinal (D32, D33, D18, D16, D17) ↔ GND e ↔ 3V3: **não deve** apitar.
 - [ ] FC-51: VCC no 3,3 V (nunca 5 V). Servo: vermelho no +5 V, marrom no GND, laranja em D18. Capacitor com a polaridade certa. LEDs na direção correta.
 
 Energização:
@@ -151,8 +138,6 @@ Energização:
 | LED não acende | Invertido ou sem resistor | Virar o LED; conferir o resistor |
 | Sensor sempre "detectando" | Potenciômetro muito sensível; superfície clara | Girar o potenciômetro; reposicionar |
 | Sensor nunca detecta | Alimentação em 3,3 V reduz alcance; carrinho escuro | Aproximar; ajustar potenciômetro |
-| Fim de curso nunca "aciona" | NO/NC trocados; fio solto | Testar com `hw_limit` |
-| FALHA logo ao ligar | Fim de curso não pressionado ao ligar | Normal; coloque o palito no fim de curso e use Recuperar |
 
 ## Esquema elétrico textual
 
@@ -160,11 +145,10 @@ Energização:
 USB (PC) ──► ESP32 DevKit V1
                3V3 ───┬──► FC-51 chegada  VCC
                       └──► FC-51 passagem VCC
-               GND ───┬──► FC-51 x2 GND, LED cátodos, COM do fim de curso
+               GND ───┬──► FC-51 x2 GND, LED cátodos
                       └──► GND da fonte 5 V (GND comum)
                D32 ◄── FC-51 chegada  OUT
                D33 ◄── FC-51 passagem OUT
-               D26 ◄── NO do fim de curso (COM → GND)   [pull-up interno]
                D18 ──► Sinal do SG90
                D16 ──► 220 Ω ──► LED verde ──► GND
                D17 ──► 220 Ω ──► LED vermelho ──► GND

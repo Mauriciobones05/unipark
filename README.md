@@ -4,7 +4,7 @@
 
 Cancela automática para simular a entrada de veículos em um estacionamento. Um carrinho Hot Wheels é
 detectado por um sensor infravermelho, o ESP32 abre a cancela (servo SG90 + palito), confere se a passagem está
-livre e fecha confirmando a posição por um fim de curso. O painel web **UniPark** (React + Tailwind) é servido **pelo próprio ESP32**, via Wi-Fi, sem internet.
+livre e fecha estimando a posição pelo tempo de movimento do servo. O painel web **UniPark** (React + Tailwind) é servido **pelo próprio ESP32**, via Wi-Fi, sem internet.
 
 ## Estacionamento (vagas, entrada e saída)
 
@@ -26,30 +26,19 @@ npm install
 npm run dev          # abre http://localhost:5173 com o simulador
 ```
 
-Aparece um cartão "Simulador" com botões: **Carro chega**, **Carro cruza a passagem**, **Colocar obstáculo**, **Soltar fim de curso** (simula falha). Fluxo de demonstração: *Carro chega* → a cancela abre → *Carro cruza a passagem* → vagas livres 5 → 4 → a cancela fecha sozinha. Para testar o simulador por script: `node mock/smoke.mjs 5173` (com o `dev` rodando e recém-iniciado).
+Aparece um cartão "Simulador" com botões: **Carro chega**, **Carro cruza a passagem** e **Colocar obstáculo**. Fluxo de demonstração: *Carro chega* → a cancela abre → *Carro cruza a passagem* → vagas livres 5 → 4 → a cancela fecha sozinha. Para testar o simulador por script: `node mock/smoke.mjs 5173` (com o `dev` rodando e recém-iniciado).
 
 Com o ESP32 de volta: conecte o PC à rede `Cancela-ESP32` e use `npm run dev:esp` (mesmo painel, dados reais), ou grave tudo e abra `http://192.168.4.1`.
 
 > O simulador é uma cópia em JavaScript da lógica do firmware (`frontend/mock/simulator.js`); **não prova** que o firmware funciona. Ele nunca entra no build gravado no ESP32.
 
-## Teste de bancada com servo solto
+## Posição da cancela
 
-Sem uma haste montada para acionar o fim de curso, use o ambiente `bench`:
-
-```
-pio run -e bench -t upload
-pio run -e bench -t uploadfs
-```
-
-Esse firmware inicia em automático: **D32** detecta a chegada e abre o servo;
-**D33** detecta a passagem e impede o fechamento enquanto estiver ocupado.
-Após a passagem ficar livre, a cancela fecha depois de 3 segundos. Sem passagem,
-a autorização aguarda 8 segundos antes do fechamento.
-
-No modo de bancada, as posições são estimadas pelo comando do servo e o fim de
-curso não participa do controle. O painel identifica esse modo. Use-o com o servo
-solto; para a montagem com haste e confirmação física, grave novamente o ambiente
-`esp32dev` e fixe o fim de curso para ser acionado na posição fechada.
+Não há fim de curso: as posições aberta e fechada são **estimadas pelo comando e
+pelo tempo de movimento** do servo (o SG90 não devolve a posição real).
+**D32** detecta a chegada e abre o servo; **D33** detecta a passagem e impede o
+fechamento enquanto estiver ocupado. Após a passagem ficar livre, a cancela fecha
+depois de 3 segundos. Sem passagem, a autorização aguarda 8 segundos antes do fechamento.
 
 ## Sumário da documentação
 
@@ -68,7 +57,7 @@ solto; para a montagem com haste e confirmação física, grave novamente o ambi
 | # | Requisito | Onde está |
 |---|---|---|
 | 1 | ESP32 como controlador | `src/main.cpp` |
-| 2 | Sensor e atuador | FC-51 ×2, fim de curso, servo SG90 |
+| 2 | Sensor e atuador | FC-51 ×2, servo SG90 |
 | 3 | Wi-Fi para monitorar/comandar | AP + API REST + painel React |
 | 4 | Decisões locais pelo estado físico medido | `GateController` (independe do Wi-Fi) |
 | 5 | Estados, transições, comandos inválidos | `docs/maquina_estados.md` (409/400) |
@@ -84,7 +73,7 @@ solto; para a montagem com haste e confirmação física, grave novamente o ambi
 
 ```
 Cancela_Inteligente_ESP32/
-├── platformio.ini           ambientes: esp32dev (principal), faultsim, hw_*, native
+├── platformio.ini           ambientes: esp32dev (principal), hw_*, native
 ├── include/                 config.h (TUDO que se calibra), headers
 ├── src/                     main, GateController, SensorManager, ServoDriver, WebServerManager
 ├── frontend/                painel UniPark (React + TypeScript + Tailwind, Vite)
@@ -125,7 +114,6 @@ Pela barra inferior do VS Code (✓ Build, → Upload, 🔌 Serial Monitor) ou n
 | Gravar o firmware | `pio run -e esp32dev -t upload` |
 | **Gravar o frontend (LittleFS)** | `pio run -e esp32dev -t uploadfs` |
 | Monitor serial (115200) | `pio device monitor` |
-| Firmware com simulação de falha | `pio run -e faultsim -t upload` |
 | Testes de lógica (PC) | `pio test -e native` |
 
 ⚠️ **O frontend fica no sistema de arquivos, separado do firmware.** Grave **os dois** (`upload` e `uploadfs`). Sem o `uploadfs` a página mostra um aviso pedindo o comando. Se houver mais de uma porta, acrescente `--upload-port COMx`.
@@ -172,11 +160,11 @@ Depois de qualquer mudança, recompile e grave de novo (`upload`; `uploadfs` só
 
 ## Como testar sensores e servo
 
-Siga `docs/testes.md` §1: `pio run -e hw_leds -t upload` (e `hw_arrival`, `hw_obstacle`, `hw_servo`, `hw_limit`, `hw_wifi`, `hw_http`). Para voltar ao projeto, grave `esp32dev` e rode `uploadfs`.
+Siga `docs/testes.md` §1: `pio run -e hw_leds -t upload` (e `hw_arrival`, `hw_obstacle`, `hw_servo`, `hw_wifi`, `hw_http`). Para voltar ao projeto, grave `esp32dev` e rode `uploadfs`.
 
 ## Funcionamento resumido
 
-1. **Boot:** servo sem PWM; fim de curso acionado → FECHADA. Se solto, uma tentativa de fechamento; falhou → FALHA.
+1. **Boot:** servo sem PWM até a passagem estar livre; então assume FECHADA e comanda o ângulo fechado.
 2. **Chegada** (60 ms estável) em modo automático → ABRINDO → ABERTA (estimada por tempo) → LED verde.
 3. **Passagem livre** por 3 s → FECHANDO. Obstáculo a qualquer momento → reabre.
 4. Botões do painel só **pedem**; a máquina de estados decide (200/400/409).
@@ -189,9 +177,8 @@ Siga `docs/testes.md` §1: `pio run -e hw_leds -t upload` (e `hw_arrival`, `hw_o
 3. (2 min) Operação normal: conectar o celular, carrinho aciona a abertura, passagem, fechamento.
 4. (1 min) Obstáculo: colocar o dedo no feixe, clicar em FECHAR (recusado) e fechar com ele durante o movimento (reabre).
 5. (1 min) Perda de Wi-Fi: desconectar o celular, mostrar que a cancela segue funcionando; reconectar.
-6. (2 min) Falha do fim de curso (ambiente `faultsim` ou fio desligado): FALHA, bloqueio de comandos, recuperação.
-7. (1 min) Resultados **medidos** T01–T06 e desafios técnicos (planilha preenchida).
-8. (1 min) Limitações e melhorias.
+6. (1 min) Resultados **medidos** T01–T06 e desafios técnicos (planilha preenchida).
+7. (1 min) Limitações e melhorias.
 
 Dica: tenha `config.h` aberto; o professor pode pedir mudar tempos, ângulos ou o SSID.
 
@@ -219,7 +206,6 @@ Próximos passos / responsável / prazo: ___________________________
 | Celular não abre 192.168.4.1 | Desligue dados móveis; use `http://` (não https); esqueça e reconecte a rede |
 | Upload falha ("Connecting…") | Segure BOOT; cabo de dados; porta correta |
 | Servo treme ou o ESP32 reinicia | Fonte 5 V ≥ 1 A, GND comum, capacitor |
-| Sempre em FALHA | Fim de curso não aciona (fio, NO/NC, posição): teste `hw_limit` |
 | Cancela reabre sozinha | Sensor de passagem pegando o próprio palito ou a bancada: reposicionar/ajustar potenciômetro |
 | Chegada não detecta | Aproximar, ajustar potenciômetro, reduzir `FILTER_ARRIVAL.onMs` |
 

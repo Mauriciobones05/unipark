@@ -53,11 +53,6 @@ function criteria(m: Metrics): Criterion[] {
       tone: t02Bad > 0 ? 'danger' : t02Total >= 20 ? 'success' : t02Total > 0 ? 'warning' : 'neutral',
       verdict: t02Bad > 0 ? 'Violação' : t02Total >= 20 ? 'Atendido' : t02Total > 0 ? `Em andamento (${t02Total}/20)` : 'Aguardando',
     },
-    {
-      id: 'T05', name: 'Falha de posicionamento', target: 'Detecção dentro do timeout (≈ 3000 ms)',
-      measured: m.faults ? `${m.faults} falha(s); última detectada em ${m.lastFaultDetectMs} ms` : 'nenhuma falha ocorreu',
-      tone: m.faults ? 'info' : 'neutral', verdict: m.faults ? 'Medido' : 'Aguardando',
-    },
   ];
 }
 
@@ -78,7 +73,7 @@ export function PerformancePage() {
         <Card>
           <CardHeader title="Ciclos" icon={<Gauge className="size-4" />} />
           <dl className="space-y-2 text-sm">
-            {([['Aberturas', m.openCycles], ['Fechamentos confirmados', m.closeCycles], ['Comandos recusados', m.rejectedCommands], ['Falhas', m.faults]] as const).map(([k, v]) => (
+            {([['Aberturas', m.openCycles], ['Fechamentos', m.closeCycles], ['Comandos recusados', m.rejectedCommands], ['Falhas', m.faults]] as const).map(([k, v]) => (
               <div key={k} className="flex justify-between border-b border-[var(--border)] pb-2 last:border-0"><dt className="text-[var(--text-muted)]">{k}</dt><dd className="font-semibold tabular-nums">{v}</dd></div>
             ))}
           </dl>

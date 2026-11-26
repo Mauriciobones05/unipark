@@ -7,30 +7,27 @@ Implementada em `src/GateController.cpp` (lógica pura, sem Arduino, testada no 
 ```mermaid
 stateDiagram-v2
     [*] --> INICIALIZANDO
-    INICIALIZANDO --> FECHADA: fim de curso acionado
-    INICIALIZANDO --> FECHANDO: fim de curso solto e sem obstáculo (tentativa única)
+    INICIALIZANDO --> FECHADA: passagem livre (ângulo fechado comandado)
+
     FECHADA --> ABRINDO: veículo detectado (modo auto) / comando abrir
     ABRINDO --> ABERTA: ângulo aberto atingido (estimado por tempo)
     ABERTA --> FECHANDO: passagem livre por closeDelayMs (auto) / comando fechar sem obstáculo
-    FECHANDO --> FECHADA: fim de curso confirma
+    FECHANDO --> FECHADA: ângulo fechado atingido (estimado por tempo)
     FECHANDO --> ABRINDO: obstáculo OU comando abrir
-    FECHANDO --> FALHA: fim de curso não confirma no prazo
-    FECHADA --> FALHA: fim de curso solto por limitLostMs
-    ABERTA --> FALHA: fim de curso acionado por openStuckMs
-    FALHA --> FECHADA: recuperar com fim de curso acionado
-    FALHA --> FECHANDO: recuperar sem fim de curso (1 tentativa)
+    FALHA --> FECHANDO: recuperar (1 tentativa)
+
 ```
 
 ## Estados
 
 | Estado | Entrada | Saída | LED vermelho | LED verde | Servo |
 |---|---|---|---|---|---|
-| INICIALIZANDO | Boot | Fim de curso lido (ou obstáculo sai, se havia) | aceso | apagado | **sem PWM** até ser seguro |
-| FECHADA | Fim de curso confirmou | Chegada (auto) ou comando abrir; ou falha do fim de curso | aceso | apagado | mantém ângulo fechado |
+| INICIALIZANDO | Boot | Passagem livre (ou obstáculo sai, se havia) | aceso | apagado | **sem PWM** até ser seguro |
+| FECHADA | Ângulo fechado atingido | Chegada (auto) ou comando abrir | aceso | apagado | mantém ângulo fechado |
 | ABRINDO | Início de abertura | Ângulo aberto atingido (tempo) | aceso | apagado | rampa até `angleOpen` em `travelOpenMs` |
 | ABERTA | Abertura concluída (estimada) | Fechamento autorizado ou falha | apagado | **aceso** (sem falha) | mantém `angleOpen` |
-| FECHANDO | Fechamento autorizado | Fim de curso, obstáculo, comando abrir ou timeout | pisca lento (500 ms) | apagado | rampa até `angleClosed` em `travelCloseMs` |
-| FALHA | Timeout / fim de curso incoerente | Somente `reset-fault` válido | pisca rápido (150 ms) | apagado | mantém último ângulo, **nenhum movimento automático** |
+| FECHANDO | Fechamento autorizado | Ângulo fechado atingido, obstáculo ou comando abrir | pisca lento (500 ms) | apagado | rampa até `angleClosed` em `travelCloseMs` |
+| FALHA | Nenhuma condição atual (ver nota abaixo) | Somente `reset-fault` válido | pisca rápido (150 ms) | apagado | mantém último ângulo, **nenhum movimento automático** |
 
 ## Transições permitidas e proibidas
 
@@ -73,30 +70,22 @@ na chegada do carro nem fecha sozinha.
 O ESP32 não sabe onde o palito está ao ligar. Regras:
 
 - Nenhum pulso PWM é gerado enquanto o estado for INICIALIZANDO sem decisão.
-- Fim de curso acionado → FECHADA (posição confirmada fisicamente).
-- Fim de curso solto e passagem livre → **uma** tentativa de fechamento lento (o ângulo assumido parte de `angleOpen`). Se não confirmar, FALHA.
-- Fim de curso solto e obstáculo presente → espera sem mover.
+- Passagem livre → FECHADA: o firmware **assume** o palito fechado e comanda `angleClosed` (não há como confirmar a posição real).
+- Obstáculo presente → espera sem mover.
 
-## Falhas detectadas
 
-| Código | Condição | Causas prováveis | Detecção |
-|---|---|---|---|
-| `FIM_CURSO_TIMEOUT` | Servo chegou a `angleClosed` e o fim de curso não acionou em `limitConfirmMs` | Fim de curso mal posicionado/solto/fio rompido; palito travado; servo sem alimentação | Total máx. = `travelCloseMs + limitConfirmMs` (3000 ms por padrão) |
-| `FIM_CURSO_PRESO` | Fim de curso continua acionado por `openStuckMs` com a cancela ABERTA | Servo sem energia/travado; chave colada; fio em curto | Após abertura estimada |
-| `FIM_CURSO_PERDIDO` | Fim de curso solta por `limitLostMs` com a cancela FECHADA | Palito empurrado/deslocado; fio solto | Contínua em FECHADA |
+## Falhas
 
-**Não detectável** com um único fim de curso: posição real durante o movimento e na posição aberta; servo
-com folga ou engrenagem quebrada se o palito ainda acionar a chave; queda de tensão que não impeça o
-movimento; ruído que não passe pelo filtro. A abertura é **estimada por tempo**, nunca confirmada.
+Sem fim de curso, o firmware não tem sensor que detecte falha de posição: **nenhum código de falha é gerado hoje**.
+O estado FALHA, o `POST /api/reset-fault` e o campo `fault` da API continuam no código, mas nenhuma condição leva a FALHA.
 
-## Procedimento de recuperação (`POST /api/reset-fault`)
+**Não detectável:** posição real do palito (durante o movimento, aberta ou fechada), servo travado, com folga ou
+sem energia, queda de tensão que não impeça o movimento. As posições são **estimadas por tempo**, nunca confirmadas.
 
-1. Corrija a causa física (reposicione a chave, solte o palito, verifique a alimentação do servo).
-2. Remova qualquer objeto da passagem (senão 409).
-3. Envie o reset:
-   - Fim de curso acionado → FECHADA direto.
-   - Fim de curso solto → **uma** tentativa de fechamento lento (o servo vai ao ângulo aberto e fecha em `travelCloseMs`). Se falhar de novo → FALHA. **Nunca há repetição automática.**
+## Recuperação (`POST /api/reset-fault`)
 
+Só tem efeito se o estado for FALHA (hoje inalcançável; senão responde 409). Com obstáculo na passagem, responde 409.
+Caso contrário faz **uma** tentativa de fechamento lento (o servo vai ao ângulo aberto e fecha em `travelCloseMs`).
 ## Perda de Wi-Fi
 
 | Situação | Efeito | Tratamento |
