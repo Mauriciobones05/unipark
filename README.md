@@ -6,11 +6,6 @@ Cancela automática para simular a entrada de veículos em um estacionamento. Um
 detectado por um sensor infravermelho, o ESP32 abre a cancela (servo SG90 + palito), confere se a passagem está
 livre e fecha confirmando a posição por um fim de curso. O painel web **UniPark** (React + Tailwind) é servido **pelo próprio ESP32**, via Wi-Fi, sem internet.
 
-> **Status honesto do projeto**
-> ✅ Compilado com PlatformIO (firmware, `faultsim`, 7 testes de hardware e imagem LittleFS) e frontend React compilado com Vite.
-> ✅ 23 testes de lógica executados no PC (`pio test -e native`), todos passaram. O simulador do painel passou no roteiro `frontend/mock/smoke.mjs`.
-> ❌ **Nunca gravado em um ESP32 real nem testado com hardware**, e o painel React nunca foi aberto em um navegador contra o ESP32. Todos os valores de calibração são pontos de partida. Os resultados T01–T06 devem ser **medidos por você** (`docs/testes.md`).
-
 ## Estacionamento (vagas, entrada e saída)
 
 A cancela é o portão de **entrada e saída** de um estacionamento simulado de **5 vagas** (`PARKING_CAPACITY` em `config.h`).
